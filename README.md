@@ -15,6 +15,60 @@ You're building an AI agent that needs 5 MCP servers and 2 sub-agents. Today you
 
 AgentPack fixes all of this with one manifest, one lock file, and one command.
 
+## How It Works
+
+```
+┌──────────────────────────────────────────────────────────────────────┐
+│                          YOUR PROJECT                                 │
+│                                                                      │
+│   agentpack.json         agentpack install        agentpack.lock     │
+│   ┌─────────────┐       ┌──────────────┐       ┌──────────────┐    │
+│   │ dependencies│──────▶│   Resolver    │──────▶│ Pinned vers  │    │
+│   │ agents      │       │ + Conflicts   │       │ + SHA-256    │    │
+│   │ profiles    │       │ + Capabilities│       │ + Transport  │    │
+│   │ requires    │       └──────────────┘       └──────┬───────┘    │
+│   └─────────────┘                                      │            │
+│                                                        │            │
+└────────────────────────────────────────────────────────┼────────────┘
+                                                         │
+                        agentpack export --target <tool>  │
+                  ┌──────────────┬──────────────┬────────┴────────┐
+                  ▼              ▼              ▼                  ▼
+          ┌─────────────┐┌─────────────┐┌─────────────┐ ┌──────────────┐
+          │Claude Desktop││   VS Code   ││    Kiro     │ │    Cursor    │
+          │             ││  / Copilot  ││             │ │              │
+          │ claude_desk-││.vscode/     ││~/.kiro/sett-│ │.cursor/      │
+          │ top_config. ││mcp.json     ││ings/mcp.json│ │mcp.json      │
+          │ json        ││             ││             │ │              │
+          └──────┬──────┘└──────┬──────┘└──────┬──────┘ └──────┬───────┘
+                 │              │              │                │
+                 └──────────────┴──────┬───────┴────────────────┘
+                                       │
+                                       ▼
+                            ┌─────────────────────┐
+                            │   MCP Servers       │
+                            │                     │
+                            │  ⚙ filesystem      │
+                            │  ⚙ fetch           │
+                            │  ⚙ postgres        │
+                            │  🤖 research-agent  │
+                            │  🤖 pricing-agent   │
+                            └─────────────────────┘
+```
+
+**Or use the gateway** — connect one MCP server that routes to all others:
+
+```
+┌──────────────┐         ┌──────────────────────────────────────┐
+│  AI Tool     │◀──MCP──▶│       AgentPack Gateway              │
+│ (Kiro/Claude)│         │                                      │
+│              │         │  geocoding.geocode        → [geo]    │
+│  sees all    │         │  weather.get_forecast     → [weather]│
+│  tools with  │         │  travel.recommend         → [travel] │
+│  namespaces  │         │  agentpack.server_health  → [meta]   │
+└──────────────┘         └──────────────────────────────────────┘
+```
+
 ## Install
 
 ```bash
