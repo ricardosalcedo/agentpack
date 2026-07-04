@@ -42,12 +42,15 @@ enum Commands {
     Graph,
     /// Export config for a target client
     Export {
-        /// Target: claude-desktop, vscode, kiro, cursor, gateway
+        /// Target: claude-desktop, vscode, kiro, kiro-global, cursor, gateway
         #[arg(long)]
         target: String,
         /// Export only deps in this profile
         #[arg(long)]
         profile: Option<String>,
+        /// Merge into existing config instead of overwriting
+        #[arg(long)]
+        merge: bool,
     },
     /// Start all dependency servers/agents in order
     Run,
@@ -93,7 +96,11 @@ fn main() -> Result<()> {
         Commands::Add { package, agent } => commands::add::run(&package, agent),
         Commands::Install { profile } => commands::install::run(profile.as_deref()),
         Commands::Graph => commands::graph::run(),
-        Commands::Export { target, profile } => commands::export::run(&target, profile.as_deref()),
+        Commands::Export {
+            target,
+            profile,
+            merge,
+        } => commands::export::run(&target, profile.as_deref(), merge),
         Commands::Run => commands::run::run(),
         Commands::Audit => commands::audit::run(),
         Commands::Fetch { name, source } => commands::fetch::run(&name, &source),
