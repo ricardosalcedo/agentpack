@@ -11,8 +11,55 @@ fn agentpack(dir: &Path, args: &[&str]) -> Output {
         .args(args)
         .current_dir(dir)
         .env("HOME", dir.join("home"))
+        .env("npm_config_registry", registry_url(dir))
         .output()
         .expect("run agentpack")
+}
+
+/// Tests never touch the network: npm lookups read files in `<project>/npm`.
+fn registry_url(dir: &Path) -> String {
+    format!("file://{}/npm", dir.display())
+}
+
+/// Publish versions of a package to the fake registry. The last is "latest".
+fn publish(dir: &Path, name: &str, versions: &[&str]) {
+    let releases: serde_json::Map<_, _> = versions
+        .iter()
+        .map(|v| {
+            let integrity = format!("sha512-{name}-{v}");
+            (v.to_string(), json!({"dist": {"integrity": integrity}}))
+        })
+        .collect();
+    let packument = json!({
+        "dist-tags": {"latest": versions.last()}, "versions": releases
+    });
+    write(dir, &format!("npm/{name}"), &packument.to_string());
+}
+
+/// A project with one server run by `npx -y <spec>`
+fn npx_project(spec: &str) -> TempDir {
+    let tmp = project(&["x/a"]);
+    let transport = json!({"type": "stdio", "command": "npx", "args": ["-y", spec, "/data"]});
+    package(tmp.path(), "x/a", transport);
+    tmp
+}
+
+fn locked_spec(dir: &Path) -> String {
+    let lock = read_json(dir, "agentpack.lock");
+    lock["resolved"]["x/a"]["transport"]["args"][1]
+        .as_str()
+        .expect("spec")
+        .to_string()
+}
+
+/// Write a package manifest with the given version and dependencies
+fn package_with(dir: &Path, name: &str, version: &str, deps: Value) {
+    let manifest = json!({
+        "name": name, "version": version, "dependencies": deps,
+        "transport": {"type": "stdio", "command": "node", "args": [name]}
+    });
+    let path = format!("packages/{}/agentpack.json", name.replace('/', "__"));
+    write(dir, &path, &manifest.to_string());
 }
 
 fn ok(dir: &Path, args: &[&str]) -> Output {
@@ -115,6 +162,176 @@ fn install_fails_when_a_capability_has_no_provider() {
     write(tmp.path(), "agentpack.json", &manifest.to_string());
     let err = fails(tmp.path(), &["install"]);
     assert!(err.contains("teleport"), "{err}");
+}
+
+#[test]
+fn install_checks_version_ranges() {
+    let tmp = project(&["x/a"]);
+    package_with(tmp.path(), "x/a", "2.0.0", json!({}));
+    let err = fails(tmp.path(), &["install"]);
+    assert!(
+        err.contains("x/a is 2.0.0, but this project needs ^1.0.0"),
+        "{err}"
+    );
+}
+
+#[test]
+fn install_adds_transitive_dependencies() {
+    let tmp = project(&["x/top"]);
+    package_with(tmp.path(), "x/top", "1.0.0", json!({"x/mid": "^1.0.0"}));
+    package_with(tmp.path(), "x/mid", "1.0.0", json!({"x/leaf": "^1.0.0"}));
+
+    let err = fails(tmp.path(), &["install"]);
+    assert!(err.contains("x/leaf (x/mid needs it)"), "{err}");
+
+    package_with(tmp.path(), "x/leaf", "1.0.0", json!({}));
+    ok(tmp.path(), &["install"]);
+    let lock = read_json(tmp.path(), "agentpack.lock");
+    let names: Vec<_> = lock["resolved"].as_object().expect("map").keys().collect();
+    assert_eq!(names, ["x/leaf", "x/mid", "x/top"]);
+}
+
+#[test]
+fn install_reports_conflicts_between_packages() {
+    let tmp = project(&["x/a", "x/b"]);
+    package_with(tmp.path(), "x/a", "1.0.0", json!({"x/leaf": "^1.0.0"}));
+    package_with(tmp.path(), "x/b", "1.0.0", json!({"x/leaf": "^2.0.0"}));
+    package_with(tmp.path(), "x/leaf", "1.5.0", json!({}));
+    let err = fails(tmp.path(), &["install"]);
+    assert!(
+        err.contains("x/leaf is 1.5.0, but x/b needs ^2.0.0"),
+        "{err}"
+    );
+    assert!(!err.contains("x/a needs"), "{err}");
+}
+
+#[test]
+fn install_rejects_cycles() {
+    let tmp = project(&["x/a"]);
+    package_with(tmp.path(), "x/a", "1.0.0", json!({"x/b": "*"}));
+    package_with(tmp.path(), "x/b", "1.0.0", json!({"x/a": "*"}));
+    let err = fails(tmp.path(), &["install"]);
+    assert!(err.contains("x/a → x/b → x/a"), "{err}");
+}
+
+#[test]
+fn export_profile_includes_transitive_dependencies() {
+    let tmp = project(&["x/top", "x/other"]);
+    package_with(tmp.path(), "x/top", "1.0.0", json!({"x/leaf": "^1.0.0"}));
+    package_with(tmp.path(), "x/leaf", "1.0.0", json!({}));
+    let mut manifest = read_json(tmp.path(), "agentpack.json");
+    manifest["profiles"] = json!({"small": {"dependencies": ["x/top"]}});
+    write(tmp.path(), "agentpack.json", &manifest.to_string());
+    ok(tmp.path(), &["install"]);
+    ok(tmp.path(), &["install", "--frozen", "--profile", "small"]);
+    ok(
+        tmp.path(),
+        &["export", "--target", "cursor", "--profile", "small"],
+    );
+    let config = read_json(tmp.path(), ".cursor/mcp.json");
+    let names: Vec<_> = config["mcpServers"]
+        .as_object()
+        .expect("map")
+        .keys()
+        .collect();
+    assert_eq!(names, ["leaf", "top"]);
+}
+
+// --- npm pinning ---
+
+#[test]
+fn install_pins_npm_packages_and_keeps_them_until_update() {
+    let tmp = npx_project("@s/server@^1.0.0");
+    publish(tmp.path(), "@s/server", &["1.0.0", "1.1.0"]);
+    ok(tmp.path(), &["install"]);
+    assert_eq!(locked_spec(tmp.path()), "@s/server@1.1.0");
+    ok(tmp.path(), &["audit"]);
+    let first = read(tmp.path(), "agentpack.lock");
+    assert!(first.contains("sha512-@s/server-1.1.0"), "{first}");
+
+    publish(tmp.path(), "@s/server", &["1.0.0", "1.1.0", "1.2.0"]);
+    ok(tmp.path(), &["install"]);
+    assert_eq!(read(tmp.path(), "agentpack.lock"), first);
+
+    // An up-to-date lock needs no registry at all
+    fs::rename(tmp.path().join("npm"), tmp.path().join("offline")).expect("mv");
+    ok(tmp.path(), &["install"]);
+    fs::rename(tmp.path().join("offline"), tmp.path().join("npm")).expect("mv");
+
+    let out = ok(tmp.path(), &["update"]);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("@s/server@1.2.0"), "{text}");
+    assert_eq!(locked_spec(tmp.path()), "@s/server@1.2.0");
+
+    ok(tmp.path(), &["export", "--target", "cursor"]);
+    let config = read_json(tmp.path(), ".cursor/mcp.json");
+    let args = &config["mcpServers"]["a"]["args"];
+    assert_eq!(args, &json!(["-y", "@s/server@1.2.0", "/data"]));
+}
+
+#[test]
+fn install_fails_when_npm_has_no_match() {
+    let tmp = npx_project("server@^9.0.0");
+    let err = fails(tmp.path(), &["install"]);
+    assert!(err.contains("Couldn't look up 'server' on npm"), "{err}");
+
+    publish(tmp.path(), "server", &["1.0.0"]);
+    let err = fails(tmp.path(), &["install"]);
+    assert!(
+        err.contains("No version of server matches '^9.0.0'"),
+        "{err}"
+    );
+    assert!(!tmp.path().join("agentpack.lock").exists());
+}
+
+#[test]
+fn frozen_install_accepts_only_a_current_lock() {
+    let tmp = npx_project("server");
+    publish(tmp.path(), "server", &["1.0.0"]);
+    fails(tmp.path(), &["install", "--frozen"]);
+    ok(tmp.path(), &["install"]);
+    let lock = read(tmp.path(), "agentpack.lock");
+    ok(tmp.path(), &["install", "--frozen"]);
+
+    // Lock edited to run something else
+    let evil = lock.replace("\"/data\"", "\"/etc\"");
+    write(tmp.path(), "agentpack.lock", &evil);
+    fails(tmp.path(), &["install", "--frozen"]);
+    write(tmp.path(), "agentpack.lock", &lock);
+
+    // npm serving different content for the locked version
+    let served = read(tmp.path(), "npm/server");
+    let swapped = served.replace("sha512-", "sha512-other");
+    write(tmp.path(), "npm/server", &swapped);
+    let err = fails(tmp.path(), &["install", "--frozen"]);
+    assert!(err.contains("doesn't match agentpack.lock"), "{err}");
+    write(tmp.path(), "npm/server", &served);
+
+    // Package manifest changed without re-locking
+    let path = "packages/x__a/agentpack.json";
+    let manifest = read(tmp.path(), path).replace("/data", "/tmp");
+    write(tmp.path(), path, &manifest);
+    let err = fails(tmp.path(), &["install", "--frozen"]);
+    assert!(err.contains("x/a"), "{err}");
+    assert_eq!(read(tmp.path(), "agentpack.lock"), lock);
+}
+
+#[test]
+fn old_lock_files_are_rewritten_by_install() {
+    let tmp = project(&["x/a"]);
+    let old = r#"{"lockVersion":1,"resolved":{}}"#;
+    write(tmp.path(), "agentpack.lock", old);
+    let err = fails(tmp.path(), &["graph"]);
+    assert!(err.contains("agentpack install"), "{err}");
+    ok(tmp.path(), &["install"]);
+    assert_eq!(read_json(tmp.path(), "agentpack.lock")["lockVersion"], 2);
+
+    write(
+        tmp.path(),
+        "agentpack.lock",
+        r#"{"lockVersion":3,"resolved":{}}"#,
+    );
+    fails(tmp.path(), &["install"]);
 }
 
 // --- export ---
@@ -238,6 +455,23 @@ fn export_preserves_symlinks_and_permissions() {
     assert_eq!(mode & 0o777, 0o600);
 }
 
+#[test]
+fn export_runs_docker_servers() {
+    let tmp = project(&["x/a"]);
+    package(
+        tmp.path(),
+        "x/a",
+        json!({"type": "docker", "args": ["image:1", "--flag"]}),
+    );
+    ok(tmp.path(), &["install"]);
+    ok(tmp.path(), &["export", "--target", "cursor"]);
+    let config = read_json(tmp.path(), ".cursor/mcp.json");
+    let expected = json!({
+        "command": "docker", "args": ["run", "--rm", "-i", "image:1", "--flag"]
+    });
+    assert_eq!(config["mcpServers"]["a"], expected);
+}
+
 // --- exit codes ---
 
 #[test]
@@ -252,23 +486,24 @@ fn audit_fails_on_serious_issues_only() {
 }
 
 #[test]
-fn audit_flags_unpinned_scoped_npx_packages() {
-    for (pkg, pinned) in [
-        ("@scope/server", false),
-        ("@scope/server@latest", false),
-        ("@scope/server@1.2.3", true),
-        ("server", false),
-        ("server@1.2.3", true),
+fn audit_flags_packages_that_cannot_be_locked() {
+    for (command, args, pinned) in [
+        ("npx", json!(["-y", "github:a/b"]), false),
+        ("uvx", json!(["mcp-server-fetch"]), false),
+        ("uvx", json!(["mcp-server-fetch@latest"]), false),
+        ("uvx", json!(["mcp-server-fetch@1.2.3"]), true),
+        ("uvx", json!(["--from", "pkg", "tool@1.0.0"]), false),
+        ("uvx", json!(["--from", "pkg==1.0.0", "tool"]), true),
     ] {
         let tmp = project(&["x/a"]);
         package(
             tmp.path(),
             "x/a",
-            json!({"type": "stdio", "command": "npx", "args": ["-y", pkg, "me@example.com"]}),
+            json!({"type": "stdio", "command": command, "args": args}),
         );
         ok(tmp.path(), &["install"]);
         let out = agentpack(tmp.path(), &["audit"]);
-        assert_eq!(out.status.success(), pinned, "{pkg}");
+        assert_eq!(out.status.success(), pinned, "{command} {args}");
     }
 }
 

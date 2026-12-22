@@ -1,4 +1,4 @@
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -130,12 +130,26 @@ pub struct ResolvedEntry {
     pub integrity: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transport: Option<Transport>,
+    /// Registry packages the transport runs, pinned to exact versions
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub artifacts: Vec<Artifact>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub dependencies: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub agents: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provides: Option<Provides>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Artifact {
+    pub registry: String,
+    pub package: String,
+    /// The range or tag in the package's manifest
+    pub requested: String,
+    pub version: String,
+    /// The registry's hash of the published package
+    pub integrity: String,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -176,6 +190,7 @@ fn default_vault() -> String {
 
 const MANIFEST_FILE: &str = "agentpack.json";
 const LOCK_FILE: &str = "agentpack.lock";
+pub const LOCK_VERSION: u32 = 2;
 const CREDENTIALS_FILE: &str = "agentpack.credentials.yaml";
 
 impl Manifest {
@@ -239,9 +254,13 @@ impl Manifest {
             if !packages_dir.exists() {
                 continue;
             }
-            for entry in std::fs::read_dir(packages_dir)? {
-                let entry = entry?;
-                let manifest_path = entry.path().join("agentpack.json");
+            // Sorted, so every machine picks the same provider
+            let mut paths = std::fs::read_dir(packages_dir)?
+                .map(|entry| Ok(entry?.path()))
+                .collect::<Result<Vec<_>>>()?;
+            paths.sort();
+            for path in paths {
+                let manifest_path = path.join("agentpack.json");
                 if !manifest_path.exists() {
                     continue;
                 }
@@ -272,7 +291,27 @@ impl LockFile {
     pub fn load() -> Result<Self> {
         let content = std::fs::read_to_string(LOCK_FILE)
             .context("No agentpack.lock found. Run `agentpack install` first.")?;
-        serde_json::from_str(&content).context("Invalid agentpack.lock")
+        let lock: Self = serde_json::from_str(&content).context("Invalid agentpack.lock")?;
+        if lock.lock_version < LOCK_VERSION {
+            bail!("agentpack.lock is from an older AgentPack. Run `agentpack install`.");
+        }
+        if lock.lock_version > LOCK_VERSION {
+            bail!("agentpack.lock is from a newer AgentPack. Upgrade to use it.");
+        }
+        Ok(lock)
+    }
+
+    /// Load the lock to update it. An older one is ignored and gets rewritten.
+    pub fn load_previous() -> Result<Option<Self>> {
+        let Ok(content) = std::fs::read_to_string(LOCK_FILE) else {
+            return Ok(None);
+        };
+        let lock: Self = serde_json::from_str(&content)
+            .context("Invalid agentpack.lock. Delete it to start over.")?;
+        if lock.lock_version < LOCK_VERSION {
+            return Ok(None);
+        }
+        Self::load().map(Some)
     }
 
     pub fn save(&self) -> Result<()> {
@@ -281,12 +320,17 @@ impl LockFile {
         Ok(())
     }
 
-    /// Filter lock file to only include entries from a profile
+    /// Keep only a profile's packages and everything they depend on
     pub fn filter_by_profile(&self, manifest: &Manifest, profile: &str) -> Result<Self> {
         let deps = manifest.deps_for_profile(Some(profile))?;
         let agents = manifest.agents_for_profile(Some(profile))?;
-        let allowed: std::collections::HashSet<&String> =
-            deps.keys().chain(agents.keys()).collect();
+        let mut allowed = std::collections::HashSet::new();
+        let mut queue: Vec<&String> = deps.keys().chain(agents.keys()).collect();
+        while let Some(name) = queue.pop() {
+            if let (true, Some(entry)) = (allowed.insert(name), self.resolved.get(name)) {
+                queue.extend(entry.dependencies.keys().chain(entry.agents.keys()));
+            }
+        }
 
         Ok(LockFile {
             lock_version: self.lock_version,

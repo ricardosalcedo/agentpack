@@ -111,9 +111,9 @@ Dependency graph:
 
   MCP Servers:
     ⚙ io.github.modelcontextprotocol/filesystem @ 0.2.0
-      └─ [stdio] npx -y @modelcontextprotocol/server-filesystem /tmp
+      └─ [stdio] npx -y @modelcontextprotocol/server-filesystem@2.5.0 /tmp
     ⚙ io.github.modelcontextprotocol/memory @ 0.2.0
-      └─ [stdio] npx -y @modelcontextprotocol/server-memory
+      └─ [stdio] npx -y @modelcontextprotocol/server-memory@2.2.4
 ```
 
 ## Commands
@@ -196,9 +196,9 @@ Agents declare what they provide:
 
 **v0.3 — Prototype.** Every package needs a manifest in `packages/`, which `agentpack fetch` or `agentpack import` puts there. Known limits:
 
-- Version constraints aren't checked against those manifests yet, and dependencies of dependencies aren't added for you.
-- Integrity hashes cover the manifest, not the server's code.
-- Catalog entries don't pin npm versions, so `agentpack audit` reports them. Edit the version into `packages/<name>/agentpack.json` to pin one.
+- `packages/` holds one version of each package. AgentPack checks it against every constraint but doesn't search for another version.
+- Only `npx` servers are locked to a version and hash. Pin `uvx` and Docker versions yourself; `agentpack audit` reports unpinned `uvx` packages.
+- `install --frozen` checks npm's published hashes. It doesn't check what `npx` has cached, or lock a server's own npm dependencies.
 
 ## Contributing
 

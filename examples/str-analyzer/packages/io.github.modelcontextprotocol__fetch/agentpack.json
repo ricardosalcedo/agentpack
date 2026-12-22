@@ -5,8 +5,8 @@
   "type": "mcp-server",
   "transport": {
     "type": "stdio",
-    "command": "npx",
-    "args": ["-y", "@modelcontextprotocol/server-fetch@2.0.0"]
+    "command": "uvx",
+    "args": ["mcp-server-fetch@2026.12.18"]
   },
   "dependencies": {},
   "tools": [

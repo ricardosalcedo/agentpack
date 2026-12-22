@@ -147,7 +147,17 @@ fn build_servers(lock: &LockFile, typed: bool) -> Result<Map<String, Value>> {
                 if remote == "sse" { "sse" } else { "http" },
                 json!({ "url": t.url.as_deref().unwrap_or("") }),
             ),
-            _ => ("stdio", json!({"command": "echo", "args": ["unsupported"]})),
+            "docker" => {
+                if t.args.is_empty() {
+                    bail!("'{}' uses docker but has no image in args", name);
+                }
+                let args: Vec<&str> = ["run", "--rm", "-i"]
+                    .into_iter()
+                    .chain(t.args.iter().map(String::as_str))
+                    .collect();
+                ("stdio", json!({ "command": "docker", "args": args }))
+            }
+            other => bail!("Can't export '{}': unknown transport '{}'", name, other),
         };
         if typed {
             server["type"] = kind.into();

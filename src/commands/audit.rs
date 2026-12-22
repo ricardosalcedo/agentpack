@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::manifest::{LockFile, Manifest};
+use crate::npm::package_args;
 use crate::resolver::compute_integrity;
 
 pub fn run() -> Result<()> {
@@ -76,15 +77,14 @@ pub fn run() -> Result<()> {
             }
         }
 
-        // 5. Check for npx without version pinning in transport args
+        // 5. Check for npx or uvx without version pinning in transport args
         for (name, entry) in &lock.resolved {
             if let Some(t) = &entry.transport {
-                if t.command.as_deref() == Some("npx") {
-                    let package = t.args.iter().find(|a| !a.starts_with('-'));
-                    if !package.is_some_and(|p| is_pinned(p)) {
+                if let Some(runner @ ("npx" | "uvx")) = t.command.as_deref() {
+                    if !runs_pinned(runner, &t.args) {
                         issues.push(format!(
-                            "[HIGH] Unpinned npx in '{}': no fixed version in args",
-                            name
+                            "[HIGH] Unpinned {} in '{}': no fixed version in args",
+                            runner, name
                         ));
                     }
                 }
@@ -124,10 +124,32 @@ pub fn run() -> Result<()> {
     Ok(())
 }
 
-/// Does an npm spec name a version? The leading '@' of a scope doesn't count.
+/// Is every package the runner downloads fixed to one version?
+fn runs_pinned(runner: &str, args: &[String]) -> bool {
+    let packages: Vec<&str> = if runner == "npx" {
+        package_args(args)
+            .into_iter()
+            .map(|(i, prefix)| &args[i][prefix.len()..])
+            .collect()
+    } else {
+        let from = args.iter().position(|a| a == "--from");
+        let package = match from {
+            Some(i) => args.get(i + 1),
+            None => args.iter().find(|a| !a.starts_with('-')),
+        };
+        package.map(|p| p.as_str()).into_iter().collect()
+    };
+    !packages.is_empty() && packages.iter().all(|p| is_pinned(p))
+}
+
+/// `name@1.2.3`, `@scope/name@1.2.3` or (Python) `name==1.2.3`
 fn is_pinned(package: &str) -> bool {
-    match package.rfind('@') {
-        None | Some(0) => false,
-        Some(i) => !matches!(&package[i + 1..], "" | "latest" | "*"),
-    }
+    let version = match package.split_once("==") {
+        Some((_, version)) => version,
+        None => match package.rfind('@') {
+            None | Some(0) => return false,
+            Some(i) => &package[i + 1..],
+        },
+    };
+    version.starts_with(|c: char| c.is_ascii_digit()) && !version.contains([' ', '*', '|', 'x'])
 }
