@@ -44,7 +44,17 @@ agentpack install                    # all deps
 agentpack install --profile minimal  # only profile subset
 ```
 
-Every dependency needs a manifest in `packages/`. If one is missing, install fails and shows the `agentpack fetch` command to run.
+Every dependency, including dependencies of dependencies, needs a manifest in `packages/`. If one is missing, install fails and shows the `agentpack fetch` command to run. It also fails if a package's version doesn't satisfy everything that needs it.
+
+Packages run by `npx` are locked to an exact version and hash from npm. Later installs keep those versions until you run `agentpack update`. To use a private registry, set `npm_config_registry`; `.npmrc` files aren't read.
+
+In CI, check the lock file without changing it:
+
+```bash
+agentpack install --frozen
+```
+
+This fails if the lock file doesn't match the manifests, or if npm no longer serves the locked versions with the same hashes.
 
 ## `agentpack search`
 
@@ -131,7 +141,7 @@ Supports stdio and Docker transports. Monitors health. Ctrl+C for graceful shutd
 
 ## `agentpack update`
 
-Check for newer versions of local packages.
+Move locked npm packages to the newest versions their manifests allow, and list what changed.
 
 ```bash
 agentpack update
