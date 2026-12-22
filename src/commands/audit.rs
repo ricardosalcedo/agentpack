@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{bail, Result};
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -80,10 +80,10 @@ pub fn run() -> Result<()> {
         for (name, entry) in &lock.resolved {
             if let Some(t) = &entry.transport {
                 if t.command.as_deref() == Some("npx") {
-                    let has_version = t.args.iter().any(|a| a.contains('@'));
-                    if !has_version {
+                    let package = t.args.iter().find(|a| !a.starts_with('-'));
+                    if !package.is_some_and(|p| is_pinned(p)) {
                         issues.push(format!(
-                            "[HIGH] Unpinned npx in '{}': no version in args",
+                            "[HIGH] Unpinned npx in '{}': no fixed version in args",
                             name
                         ));
                     }
@@ -116,7 +116,18 @@ pub fn run() -> Result<()> {
             "Summary: {} critical, {} high, {} warnings",
             critical, high, warn
         );
+        if critical + high > 0 {
+            bail!("Audit failed.");
+        }
     }
 
     Ok(())
+}
+
+/// Does an npm spec name a version? The leading '@' of a scope doesn't count.
+fn is_pinned(package: &str) -> bool {
+    match package.rfind('@') {
+        None | Some(0) => false,
+        Some(i) => !matches!(&package[i + 1..], "" | "latest" | "*"),
+    }
 }

@@ -11,7 +11,7 @@ The missing dependency layer for the MCP ecosystem. Resolve, lock, and orchestra
 
 ```bash
 # One-liner (macOS/Linux)
-curl -fsSL https://raw.githubusercontent.com/ricardosalcedo/agentpack/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/ricardosalcedo/agentpack/master/install.sh | bash
 
 # Homebrew
 brew install ricardosalcedo/tap/agentpack
@@ -25,13 +25,20 @@ cargo install --git https://github.com/ricardosalcedo/agentpack
 ```bash
 mkdir my-ai-project && cd my-ai-project
 agentpack init
+# Get the manifests of the servers you need (here, from this repo's catalog)
+CATALOG=https://raw.githubusercontent.com/ricardosalcedo/agentpack/master/catalog/packages
+agentpack fetch io.github.modelcontextprotocol/filesystem --source $CATALOG/io.github.modelcontextprotocol__filesystem/agentpack.json
+agentpack fetch io.github.modelcontextprotocol/memory --source $CATALOG/io.github.modelcontextprotocol__memory/agentpack.json
+
+# Add them to your project
 agentpack add io.github.modelcontextprotocol/filesystem@^0.2.0
-agentpack add io.github.modelcontextprotocol/fetch@^0.2.0
+agentpack add io.github.modelcontextprotocol/memory@^0.2.0
+
 agentpack install
 agentpack export --target claude-desktop
 ```
 
-Done. Your MCP servers are version-locked and conflict-checked.
+Done. Your MCP servers are recorded in a lock file and conflict-checked.
 
 ## Why AgentPack?
 

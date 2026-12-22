@@ -51,6 +51,9 @@ enum Commands {
         /// Merge into existing config instead of overwriting
         #[arg(long)]
         merge: bool,
+        /// Replace an existing config, dropping settings AgentPack didn't write
+        #[arg(long, conflicts_with = "merge")]
+        force: bool,
     },
     /// Start all dependency servers/agents in order
     Run,
@@ -100,7 +103,8 @@ fn main() -> Result<()> {
             target,
             profile,
             merge,
-        } => commands::export::run(&target, profile.as_deref(), merge),
+            force,
+        } => commands::export::run(&target, profile.as_deref(), merge, force),
         Commands::Run => commands::run::run(),
         Commands::Audit => commands::audit::run(),
         Commands::Fetch { name, source } => commands::fetch::run(&name, &source),

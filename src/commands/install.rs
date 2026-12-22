@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{bail, Result};
 
 use crate::manifest::Manifest;
 use crate::resolver;
@@ -13,14 +13,21 @@ pub fn run(profile: Option<&str>) -> Result<()> {
             manifest.requires.len()
         );
         manifest.resolve_capabilities()?;
-        manifest.save()?;
+        let mut unmet = vec![];
         for req in &manifest.requires {
             if let Some(resolved) = &req.resolved_by {
                 println!("  '{}' → {}", req.capability, resolved);
             } else {
-                eprintln!("  ⚠ '{}' — no provider found", req.capability);
+                unmet.push(req.capability.as_str());
             }
         }
+        if !unmet.is_empty() {
+            bail!(
+                "No package in packages/ provides: {}. Fetch or import one that does.",
+                unmet.join(", ")
+            );
+        }
+        manifest.save()?;
     }
 
     let lock = resolver::resolve(&manifest, profile)?;

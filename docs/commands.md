@@ -44,6 +44,8 @@ agentpack install                    # all deps
 agentpack install --profile minimal  # only profile subset
 ```
 
+Every dependency needs a manifest in `packages/`. If one is missing, install fails and shows the `agentpack fetch` command to run.
+
 ## `agentpack search`
 
 Find MCP servers in the catalog by name, capability, or tool.
@@ -90,7 +92,7 @@ Security and configuration checks.
 agentpack audit
 ```
 
-Checks: unpinned versions, integrity mismatches, tool conflicts, missing credentials.
+Checks: unpinned versions, integrity mismatches, tool conflicts, missing credentials. Exits with an error on critical or high issues, so it can gate CI.
 
 ## `agentpack export`
 
@@ -99,12 +101,23 @@ Generate native config for your AI tool.
 ```bash
 agentpack export --target claude-desktop   # claude_desktop_config.json
 agentpack export --target vscode           # .vscode/mcp.json
-agentpack export --target kiro             # .kiro/mcp.json
+agentpack export --target kiro             # .kiro/settings/mcp.json
 agentpack export --target cursor           # .cursor/mcp.json
 agentpack export --target gateway          # agentpack-gateway.json
 ```
 
 Supports `--profile` to export a subset.
+
+If the config already has servers or settings AgentPack didn't write, the export stops. Choose one:
+
+```bash
+agentpack export --target cursor --merge   # keep them, add or update yours
+agentpack export --target cursor --force   # replace the whole file
+```
+
+The previous version is saved next to the file as `.bak`. A file that isn't valid JSON is never changed unless you pass `--force`.
+
+Servers are named after the last part of the package name. If two match, both use the full name (`a/server` becomes `a-server`).
 
 ## `agentpack run`
 

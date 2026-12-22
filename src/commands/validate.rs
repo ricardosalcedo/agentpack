@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{bail, Result};
 use std::path::Path;
 
 use crate::manifest::{LockFile, Manifest};
@@ -85,6 +85,9 @@ pub fn run() -> Result<()> {
         println!("Validation issues ({}):\n", issues.len());
         for issue in &issues {
             println!("  {}", issue);
+        }
+        if issues.iter().any(|i| i.starts_with("[ERROR]")) {
+            bail!("Validation failed.");
         }
     }
 

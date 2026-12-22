@@ -1,4 +1,5 @@
-use anyhow::Result;
+use anyhow::{bail, Result};
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::Command;
 
@@ -11,55 +12,20 @@ pub fn run() -> Result<()> {
     let mut pass = 0u32;
     let mut fail = 0u32;
 
-    // Check node
-    match Command::new("node").arg("--version").output() {
-        Ok(output) if output.status.success() => {
-            let ver = String::from_utf8_lossy(&output.stdout).trim().to_string();
-            println!("  ✓ node: {}", ver);
-            pass += 1;
-        }
-        _ => {
-            println!("  ✗ node: not found");
-            fail += 1;
-        }
-    }
-
-    // Check npx
-    match Command::new("npx").arg("--version").output() {
-        Ok(output) if output.status.success() => {
-            let ver = String::from_utf8_lossy(&output.stdout).trim().to_string();
-            println!("  ✓ npx: {}", ver);
-            pass += 1;
-        }
-        _ => {
-            println!("  ✗ npx: not found");
-            fail += 1;
-        }
-    }
-
-    // Check python3
-    match Command::new("python3").arg("--version").output() {
-        Ok(output) if output.status.success() => {
-            let ver = String::from_utf8_lossy(&output.stdout).trim().to_string();
-            println!("  ✓ python3: {}", ver);
-            pass += 1;
-        }
-        _ => {
-            println!("  ✗ python3: not found");
-            fail += 1;
-        }
-    }
-
-    // Check docker
-    match Command::new("docker").arg("--version").output() {
-        Ok(output) if output.status.success() => {
-            let ver = String::from_utf8_lossy(&output.stdout).trim().to_string();
-            println!("  ✓ docker: {}", ver);
-            pass += 1;
-        }
-        _ => {
-            println!("  ✗ docker: not found");
-            fail += 1;
+    // A missing tool is only a failure if a locked server needs it
+    let needed = needed_commands();
+    for tool in ["node", "npx", "python3", "docker"] {
+        match Command::new(tool).arg("--version").output() {
+            Ok(output) if output.status.success() => {
+                let ver = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                println!("  ✓ {}: {}", tool, ver);
+                pass += 1;
+            }
+            _ if needed.contains(tool) => {
+                println!("  ✗ {}: not found, but a locked server needs it", tool);
+                fail += 1;
+            }
+            _ => println!("  - {}: not found (not needed by this project)", tool),
         }
     }
 
@@ -92,7 +58,24 @@ pub fn run() -> Result<()> {
     }
 
     println!("\nSummary: {} passed, {} failed", pass, fail);
+    if fail > 0 {
+        bail!("Doctor found problems.");
+    }
     Ok(())
+}
+
+fn needed_commands() -> BTreeSet<String> {
+    let Ok(lock) = LockFile::load() else {
+        return BTreeSet::new();
+    };
+    lock.resolved
+        .into_values()
+        .filter_map(|e| e.transport)
+        .filter_map(|t| match t.transport_type.as_str() {
+            "docker" => Some("docker".to_string()),
+            _ => t.command,
+        })
+        .collect()
 }
 
 fn check_integrity() -> bool {

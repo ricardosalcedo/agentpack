@@ -195,40 +195,37 @@ impl Manifest {
         Path::new(MANIFEST_FILE).exists()
     }
 
-    /// Get dependencies filtered by profile (None = all)
-    pub fn deps_for_profile(&self, profile: Option<&str>) -> BTreeMap<String, String> {
-        match profile {
-            None => self.dependencies.clone(),
-            Some(p) => {
-                if let Some(prof) = self.profiles.get(p) {
-                    self.dependencies
-                        .iter()
-                        .filter(|(k, _)| prof.dependencies.contains(k))
-                        .map(|(k, v)| (k.clone(), v.clone()))
-                        .collect()
-                } else {
-                    self.dependencies.clone()
-                }
-            }
-        }
+    /// Look up a profile, listing the available ones if it doesn't exist
+    fn profile(&self, name: &str) -> Result<&Profile> {
+        self.profiles.get(name).with_context(|| {
+            let available: Vec<_> = self.profiles.keys().map(String::as_str).collect();
+            let available = if available.is_empty() {
+                "none defined".to_string()
+            } else {
+                available.join(", ")
+            };
+            format!("Profile '{}' not found. Available: {}", name, available)
+        })
     }
 
-    /// Get agents filtered by profile
-    pub fn agents_for_profile(&self, profile: Option<&str>) -> BTreeMap<String, AgentDep> {
-        match profile {
-            None => self.agents.clone(),
-            Some(p) => {
-                if let Some(prof) = self.profiles.get(p) {
-                    self.agents
-                        .iter()
-                        .filter(|(k, _)| prof.agents.contains(k))
-                        .map(|(k, v)| (k.clone(), v.clone()))
-                        .collect()
-                } else {
-                    self.agents.clone()
-                }
-            }
+    /// Get dependencies filtered by profile (None = all)
+    pub fn deps_for_profile(&self, profile: Option<&str>) -> Result<BTreeMap<String, String>> {
+        let mut deps = self.dependencies.clone();
+        if let Some(name) = profile {
+            let profile = self.profile(name)?;
+            deps.retain(|k, _| profile.dependencies.contains(k));
         }
+        Ok(deps)
+    }
+
+    /// Get agents filtered by profile (None = all)
+    pub fn agents_for_profile(&self, profile: Option<&str>) -> Result<BTreeMap<String, AgentDep>> {
+        let mut agents = self.agents.clone();
+        if let Some(name) = profile {
+            let profile = self.profile(name)?;
+            agents.retain(|k, _| profile.agents.contains(k));
+        }
+        Ok(agents)
     }
 
     /// Resolve semantic capability requirements against available packages
@@ -285,13 +282,13 @@ impl LockFile {
     }
 
     /// Filter lock file to only include entries from a profile
-    pub fn filter_by_profile(&self, manifest: &Manifest, profile: &str) -> Self {
-        let deps = manifest.deps_for_profile(Some(profile));
-        let agents = manifest.agents_for_profile(Some(profile));
+    pub fn filter_by_profile(&self, manifest: &Manifest, profile: &str) -> Result<Self> {
+        let deps = manifest.deps_for_profile(Some(profile))?;
+        let agents = manifest.agents_for_profile(Some(profile))?;
         let allowed: std::collections::HashSet<&String> =
             deps.keys().chain(agents.keys()).collect();
 
-        LockFile {
+        Ok(LockFile {
             lock_version: self.lock_version,
             resolved: self
                 .resolved
@@ -299,7 +296,7 @@ impl LockFile {
                 .filter(|(k, _)| allowed.contains(k))
                 .map(|(k, v)| (k.clone(), v.clone()))
                 .collect(),
-        }
+        })
     }
 }
 

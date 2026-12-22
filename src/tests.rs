@@ -95,23 +95,23 @@ mod tests {
         }"#;
         let m: Manifest = serde_json::from_str(json).expect("parse");
 
-        let minimal = m.deps_for_profile(Some("minimal"));
+        let minimal = m.deps_for_profile(Some("minimal")).expect("profile");
         assert_eq!(minimal.len(), 1);
         assert!(minimal.contains_key("io.github.a/fs"));
 
-        let dev = m.deps_for_profile(Some("dev"));
+        let dev = m.deps_for_profile(Some("dev")).expect("profile");
         assert_eq!(dev.len(), 2);
 
-        let prod = m.deps_for_profile(Some("prod"));
+        let prod = m.deps_for_profile(Some("prod")).expect("profile");
         assert_eq!(prod.len(), 3);
 
-        let all = m.deps_for_profile(None);
+        let all = m.deps_for_profile(None).expect("profile");
         assert_eq!(all.len(), 3);
 
-        let dev_agents = m.agents_for_profile(Some("dev"));
+        let dev_agents = m.agents_for_profile(Some("dev")).expect("profile");
         assert_eq!(dev_agents.len(), 1);
 
-        let minimal_agents = m.agents_for_profile(Some("minimal"));
+        let minimal_agents = m.agents_for_profile(Some("minimal")).expect("profile");
         assert_eq!(minimal_agents.len(), 0);
     }
 
@@ -176,28 +176,17 @@ mod tests {
     // === Resolver ===
 
     #[test]
-    fn test_resolve_inferred() {
-        let dir = test_dir("resolve_inf2");
-        std::env::set_current_dir(&dir).expect("cd");
-        let manifest: Manifest = serde_json::from_str(
-            r#"{
-            "name": "t", "version": "1.0.0",
-            "dependencies": {"io.github.a/fs": "^1.2.0", "io.github.b/s": "~2.0.0"},
-            "agents": {}, "tools": []
-        }"#,
-        )
-        .expect("parse");
-
-        let lock = resolver::resolve(&manifest, None).expect("resolve");
-        assert_eq!(lock.resolved.len(), 2);
-        assert_eq!(lock.resolved["io.github.a/fs"].version, "1.2.0");
-        assert_eq!(lock.resolved["io.github.b/s"].version, "2.0.0");
-    }
-
-    #[test]
     fn test_resolve_with_profile() {
         let dir = test_dir("resolve_profile");
         std::env::set_current_dir(&dir).expect("cd");
+        for name in ["io.github.a__fs", "io.github.b__s"] {
+            fs::create_dir_all(format!("packages/{name}")).expect("mkdir");
+            fs::write(
+                format!("packages/{name}/agentpack.json"),
+                format!(r#"{{"name":"{name}","version":"1.0.0"}}"#),
+            )
+            .expect("write");
+        }
         let manifest: Manifest = serde_json::from_str(
             r#"{
             "name": "t", "version": "1.0.0",
@@ -443,7 +432,7 @@ mod tests_v03 {
             ]),
         };
 
-        let filtered = lock.filter_by_profile(&manifest, "small");
+        let filtered = lock.filter_by_profile(&manifest, "small").expect("profile");
         assert_eq!(filtered.resolved.len(), 1);
         assert!(filtered.resolved.contains_key("a"));
     }
@@ -525,7 +514,7 @@ mod tests_v03 {
     }
 
     #[test]
-    fn test_profile_nonexistent_returns_all() {
+    fn test_profile_nonexistent_is_an_error() {
         let manifest: Manifest = serde_json::from_str(
             r#"{
             "name":"t","version":"1.0.0",
@@ -535,9 +524,8 @@ mod tests_v03 {
         }"#,
         )
         .expect("p");
-        // Non-existent profile returns all deps
-        let deps = manifest.deps_for_profile(Some("nonexistent"));
-        assert_eq!(deps.len(), 2);
+        assert!(manifest.deps_for_profile(Some("nonexistent")).is_err());
+        assert!(manifest.agents_for_profile(Some("nonexistent")).is_err());
     }
 
     #[test]

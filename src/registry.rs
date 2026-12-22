@@ -33,7 +33,7 @@ fn resolve_url(source: &str) -> Result<String> {
             _ => anyhow::bail!("Invalid github source: {}", source),
         };
         return Ok(format!(
-            "https://raw.githubusercontent.com/{}/{}/main/{}",
+            "https://raw.githubusercontent.com/{}/{}/HEAD/{}",
             owner, repo, path
         ));
     }
