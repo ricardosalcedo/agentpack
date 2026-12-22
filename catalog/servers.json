@@ -1,0 +1,22 @@
+[
+  {"name": "io.github.modelcontextprotocol/server-filesystem", "capabilities": ["filesystem"]},
+  {"name": "io.github.modelcontextprotocol/server-fetch", "capabilities": ["web-fetch"]},
+  {"name": "io.github.modelcontextprotocol/server-git", "capabilities": ["git"]},
+  {"name": "io.github.modelcontextprotocol/server-memory", "capabilities": ["memory", "knowledge-graph"]},
+  {"name": "io.github.modelcontextprotocol/server-sequential-thinking", "capabilities": ["reasoning"]},
+  {"name": "io.github.modelcontextprotocol/server-time", "capabilities": ["time", "timezone"]},
+  {"name": "ai.exa/exa", "capabilities": ["web-search"]},
+  {"name": "io.github.brave/brave-search-mcp-server", "capabilities": ["web-search"]},
+  {"name": "io.github.tavily-ai/tavily-mcp", "capabilities": ["web-search"]},
+  {"name": "io.github.firecrawl/firecrawl-mcp-server", "capabilities": ["web-scraping"]},
+  {"name": "io.github.microsoft/playwright-mcp", "capabilities": ["browser"]},
+  {"name": "com.supabase/mcp", "capabilities": ["database", "postgres"]},
+  {"name": "io.github.mongodb-js/mongodb-mcp-server", "capabilities": ["database", "mongodb"]},
+  {"name": "io.github.github/github-mcp-server", "capabilities": ["github", "code-hosting"]},
+  {"name": "app.linear/linear", "capabilities": ["issue-tracking"]},
+  {"name": "com.notion/mcp", "capabilities": ["notes", "documents"]},
+  {"name": "com.stripe/mcp", "capabilities": ["payments"]},
+  {"name": "io.github.getsentry/sentry-mcp", "capabilities": ["error-tracking"]},
+  {"name": "io.github.containers/kubernetes-mcp-server", "capabilities": ["kubernetes"]},
+  {"name": "io.github.upstash/context7", "capabilities": ["documentation"]}
+]

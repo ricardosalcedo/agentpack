@@ -89,14 +89,12 @@ chmod +x /usr/local/bin/agentpack
 # Initialize a project
 agentpack init
 
-# Get the manifests of the servers you need (here, from this repo's catalog)
-CATALOG=https://raw.githubusercontent.com/ricardosalcedo/agentpack/master/catalog/packages
-agentpack fetch io.github.modelcontextprotocol/filesystem --source $CATALOG/io.github.modelcontextprotocol__filesystem/agentpack.json
-agentpack fetch io.github.modelcontextprotocol/memory --source $CATALOG/io.github.modelcontextprotocol__memory/agentpack.json
+# Find a server in the official MCP registry
+agentpack search memory
 
-# Add them to your project
-agentpack add io.github.modelcontextprotocol/filesystem@^0.2.0
-agentpack add io.github.modelcontextprotocol/memory@^0.2.0
+# Add servers. Arguments after -- go to the server
+agentpack add io.github.modelcontextprotocol/server-filesystem -- /tmp
+agentpack add io.github.modelcontextprotocol/server-memory
 
 # Resolve everything, lock versions, check for conflicts
 agentpack install
@@ -110,9 +108,9 @@ Output:
 Dependency graph:
 
   MCP Servers:
-    ⚙ io.github.modelcontextprotocol/filesystem @ 0.2.0
+    ⚙ io.github.modelcontextprotocol/server-filesystem @ 2.5.0
       └─ [stdio] npx -y @modelcontextprotocol/server-filesystem@2.5.0 /tmp
-    ⚙ io.github.modelcontextprotocol/memory @ 0.2.0
+    ⚙ io.github.modelcontextprotocol/server-memory @ 2.2.4
       └─ [stdio] npx -y @modelcontextprotocol/server-memory@2.2.4
 ```
 
@@ -123,7 +121,9 @@ Dependency graph:
 | `agentpack init` | Create `agentpack.json` manifest |
 | `agentpack add <pkg>@<ver>` | Add an MCP server dependency |
 | `agentpack add --agent <pkg>` | Add an agent dependency |
-| `agentpack fetch <pkg> --source <url>` | Pull manifest from remote (github:, https://) |
+| `agentpack search <text>` | Search the MCP registry, verified servers first |
+| `agentpack fetch <pkg>` | Save a manifest without adding it (`--source` for github: or https://) |
+| `agentpack update` | Move packages to the newest allowed versions |
 | `agentpack install` | Resolve graph → detect conflicts → write lock file |
 | `agentpack graph` | Visualize the dependency tree |
 | `agentpack validate` | Check agent capability contracts |
@@ -139,7 +139,7 @@ Dependency graph:
   "version": "1.0.0",
   "type": "composite",
   "dependencies": {
-    "io.github.modelcontextprotocol/filesystem": "^2.0.0",
+    "io.github.modelcontextprotocol/server-filesystem": "^2.5.0",
     "io.github.stripe/payments": "~3.0.0"
   },
   "agents": {
@@ -162,7 +162,7 @@ Agents declare what they provide:
     "protocol": "a2a"
   },
   "dependencies": {
-    "io.github.modelcontextprotocol/fetch": "^2.0.0"
+    "io.github.modelcontextprotocol/server-fetch": "^2026.12.18"
   }
 }
 ```
@@ -194,9 +194,11 @@ Agents declare what they provide:
 
 ## Project Status
 
-**v0.3 — Prototype.** Every package needs a manifest in `packages/`, which `agentpack fetch` or `agentpack import` puts there. Known limits:
+**v0.3 — Prototype.** Every package needs a manifest in `packages/`, which `agentpack add` creates from the [official MCP registry](https://registry.modelcontextprotocol.io). Commit that folder with your lock file. Known limits:
 
 - `packages/` holds one version of each package. AgentPack checks it against every constraint but doesn't search for another version.
+- The registry doesn't list tools, so tool conflicts are only detected for servers added with `agentpack import` or a hand-written manifest.
+- Registry servers that need extra Docker options, or that ship as MCPB, NuGet or Cargo packages, aren't supported.
 - Only `npx` servers are locked to a version and hash. Pin `uvx` and Docker versions yourself; `agentpack audit` reports unpinned `uvx` packages.
 - `install --frozen` checks npm's published hashes. It doesn't check what `npx` has cached, or lock a server's own npm dependencies.
 

@@ -25,14 +25,12 @@ cargo install --git https://github.com/ricardosalcedo/agentpack
 ```bash
 mkdir my-ai-project && cd my-ai-project
 agentpack init
-# Get the manifests of the servers you need (here, from this repo's catalog)
-CATALOG=https://raw.githubusercontent.com/ricardosalcedo/agentpack/master/catalog/packages
-agentpack fetch io.github.modelcontextprotocol/filesystem --source $CATALOG/io.github.modelcontextprotocol__filesystem/agentpack.json
-agentpack fetch io.github.modelcontextprotocol/memory --source $CATALOG/io.github.modelcontextprotocol__memory/agentpack.json
+# Find a server in the official MCP registry
+agentpack search memory
 
-# Add them to your project
-agentpack add io.github.modelcontextprotocol/filesystem@^0.2.0
-agentpack add io.github.modelcontextprotocol/memory@^0.2.0
+# Add servers. Arguments after -- go to the server
+agentpack add io.github.modelcontextprotocol/server-filesystem -- /tmp
+agentpack add io.github.modelcontextprotocol/server-memory
 
 agentpack install
 agentpack export --target claude-desktop
@@ -55,8 +53,4 @@ Done. Your MCP servers are recorded in a lock file and conflict-checked.
 
 - [Commands Reference](./commands)
 - [Manifest Format](./manifest)
-- [Profiles](./profiles)
-- [Capability Resolution](./capabilities)
-- [MCP Gateway](./gateway)
-- [Server Catalog](./catalog)
-- [CI/CD & Security](./security)
+- [Verified Servers](https://github.com/ricardosalcedo/agentpack/blob/master/catalog/README.md)

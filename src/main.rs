@@ -1,5 +1,6 @@
 mod commands;
 mod manifest;
+mod mcp_registry;
 mod npm;
 mod registry;
 mod resolver;
@@ -32,6 +33,9 @@ enum Commands {
         /// Add as agent dependency
         #[arg(long)]
         agent: bool,
+        /// Extra arguments for the server, e.g. a directory it may use
+        #[arg(last = true)]
+        args: Vec<String>,
     },
     /// Resolve dependencies and generate lock file
     Install {
@@ -63,13 +67,16 @@ enum Commands {
     Run,
     /// Check for security and configuration issues
     Audit,
-    /// Fetch a remote manifest and cache locally
+    /// Save a package's manifest in packages/, from the MCP registry or a URL
     Fetch {
-        /// Package name
+        /// Package name, with an optional version (name@^1.2.0)
         name: String,
-        /// Source URL (https://, github:owner/repo, or file://)
+        /// Fetch from here instead (https://, github:owner/repo, or file://)
         #[arg(long)]
-        source: String,
+        source: Option<String>,
+        /// Extra arguments for the server
+        #[arg(last = true)]
+        args: Vec<String>,
     },
     /// Validate agent capability requirements
     Validate,
@@ -85,11 +92,11 @@ enum Commands {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
-    /// Move locked npm packages to the newest versions their manifests allow
+    /// Move packages to the newest versions your constraints allow
     Update,
     /// Check environment and project health
     Doctor,
-    /// Search for MCP servers in the catalog
+    /// Search the MCP registry, verified servers first
     Search {
         /// Search query (name, capability, tool name)
         query: String,
@@ -100,7 +107,11 @@ fn main() -> Result<()> {
     let cli = Cli::parse();
     match cli.command {
         Commands::Init => commands::init::run(),
-        Commands::Add { package, agent } => commands::add::run(&package, agent),
+        Commands::Add {
+            package,
+            agent,
+            args,
+        } => commands::add::run(&package, agent, &args),
         Commands::Install { profile, frozen } => commands::install::run(profile.as_deref(), frozen),
         Commands::Graph => commands::graph::run(),
         Commands::Export {
@@ -111,7 +122,9 @@ fn main() -> Result<()> {
         } => commands::export::run(&target, profile.as_deref(), merge, force),
         Commands::Run => commands::run::run(),
         Commands::Audit => commands::audit::run(),
-        Commands::Fetch { name, source } => commands::fetch::run(&name, &source),
+        Commands::Fetch { name, source, args } => {
+            commands::fetch::run(&name, source.as_deref(), &args)
+        }
         Commands::Validate => commands::validate::run(),
         Commands::Import {
             name,

@@ -12,6 +12,10 @@ fn agentpack(dir: &Path, args: &[&str]) -> Output {
         .current_dir(dir)
         .env("HOME", dir.join("home"))
         .env("npm_config_registry", registry_url(dir))
+        .env(
+            "AGENTPACK_REGISTRY",
+            format!("file://{}/mcp", dir.display()),
+        )
         .output()
         .expect("run agentpack")
 }
@@ -235,6 +239,130 @@ fn export_profile_includes_transitive_dependencies() {
         .keys()
         .collect();
     assert_eq!(names, ["leaf", "top"]);
+}
+
+// --- MCP registry ---
+
+fn listing(name: &str, version: &str, package: Value) -> Value {
+    json!({
+        "server": {"name": name, "version": version, "description": "d", "packages": [package]},
+        "_meta": {"io.modelcontextprotocol.registry/official": {"status": "active"}}
+    })
+}
+
+/// List an npm server in the fake MCP registry, and on npm, at each version
+fn list_server(dir: &Path, name: &str, versions: &[&str], arguments: Value) {
+    let listings: Vec<_> = versions
+        .iter()
+        .map(|v| {
+            let package = json!({
+                "registryType": "npm", "identifier": "pkg", "version": v,
+                "transport": {"type": "stdio"}, "packageArguments": arguments
+            });
+            listing(name, v, package)
+        })
+        .collect();
+    let path = format!("mcp/v0.1/servers/{name}/versions");
+    write(dir, &path, &json!({ "servers": listings }).to_string());
+    publish(dir, "pkg", versions);
+}
+
+fn locked_args(dir: &Path) -> Value {
+    read_json(dir, "agentpack.lock")["resolved"]["x/a"]["transport"]["args"].clone()
+}
+
+#[test]
+fn add_from_the_registry_then_update() {
+    let tmp = project(&[]);
+    let dir = tmp.path();
+    list_server(dir, "x/a", &["1.0.0"], json!([]));
+    ok(dir, &["add", "x/a"]);
+    let deps = &read_json(dir, "agentpack.json")["dependencies"];
+    assert_eq!(deps["x/a"], "^1.0.0");
+    ok(dir, &["install"]);
+    ok(dir, &["audit"]);
+    assert_eq!(locked_args(dir), json!(["-y", "pkg@1.0.0"]));
+
+    list_server(dir, "x/a", &["1.0.0", "1.5.0", "2.0.0"], json!([]));
+    ok(dir, &["install"]);
+    assert_eq!(locked_args(dir), json!(["-y", "pkg@1.0.0"]));
+    ok(dir, &["update"]);
+    assert_eq!(locked_args(dir), json!(["-y", "pkg@1.5.0"]));
+    ok(dir, &["install", "--frozen"]);
+}
+
+#[test]
+fn add_asks_for_arguments_and_update_keeps_them() {
+    let tmp = project(&[]);
+    let dir = tmp.path();
+    let args = json!([
+        {"type": "positional", "value": "serve"},
+        {"type": "positional", "valueHint": "directory", "isRequired": true}
+    ]);
+    list_server(dir, "x/a", &["1.0.0"], args.clone());
+    let err = fails(dir, &["add", "x/a"]);
+    assert!(err.contains("directory"), "{err}");
+    assert!(!dir.join("packages").exists());
+
+    ok(dir, &["add", "x/a", "--", "/data"]);
+    list_server(dir, "x/a", &["1.0.0", "1.1.0"], args);
+    ok(dir, &["update"]);
+    assert_eq!(
+        locked_args(dir),
+        json!(["-y", "pkg@1.1.0", "serve", "/data"])
+    );
+}
+
+#[test]
+fn update_leaves_edited_manifests_alone() {
+    let tmp = project(&[]);
+    let dir = tmp.path();
+    list_server(dir, "x/a", &["1.0.0"], json!([]));
+    ok(dir, &["add", "x/a"]);
+    let path = "packages/x__a/agentpack.json";
+    let edited = read(dir, path).replace("\"-y\"", "\"--yes\"");
+    write(dir, path, &edited);
+
+    list_server(dir, "x/a", &["1.0.0", "1.1.0"], json!([]));
+    let out = ok(dir, &["update"]);
+    assert!(stderr(&out).contains("was edited"), "{}", stderr(&out));
+    assert_eq!(read(dir, path), edited);
+}
+
+#[test]
+fn add_respects_ranges_and_reports_unknown_servers() {
+    let tmp = project(&[]);
+    let dir = tmp.path();
+    list_server(dir, "x/a", &["1.0.0", "2.0.0"], json!([]));
+    let err = fails(dir, &["add", "x/a@^3.0.0"]);
+    assert!(err.contains("Published: 1.0.0, 2.0.0"), "{err}");
+    ok(dir, &["add", "x/a@^1.0.0"]);
+    ok(dir, &["install"]);
+    assert_eq!(locked_args(dir), json!(["-y", "pkg@1.0.0"]));
+
+    let before = read(dir, "agentpack.json");
+    let err = fails(dir, &["add", "x/nope"]);
+    assert!(err.contains("Couldn't find 'x/nope'"), "{err}");
+    assert_eq!(read(dir, "agentpack.json"), before);
+}
+
+#[test]
+fn search_shows_verified_servers_first_and_cleans_registry_text() {
+    let tmp = TempDir::new().expect("tempdir");
+    let package = json!({
+        "registryType": "npm", "identifier": "a", "version": "1.0.0",
+        "transport": {"type": "stdio"}
+    });
+    let mut other = listing("x/payments", "1.0.0", package);
+    other["server"]["description"] = json!("\u{1b}[2Jevil");
+    let body = json!({ "servers": [other] });
+    write(tmp.path(), "mcp/v0.1/servers", &body.to_string());
+
+    let out = ok(tmp.path(), &["search", "payments"]);
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    let position = |s: &str| text.find(s).unwrap_or_else(|| panic!("no {s} in {text}"));
+    assert!(position("com.stripe/mcp") < position("x/payments"));
+    assert!(!text.contains('\u{1b}'));
 }
 
 // --- npm pinning ---
