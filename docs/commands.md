@@ -18,12 +18,20 @@ agentpack init
 Add a dependency to your manifest.
 
 ```bash
-# MCP server dependency
-agentpack add io.github.modelcontextprotocol/filesystem@^0.2.0
+# From the official MCP registry
+agentpack add io.github.modelcontextprotocol/server-memory
+agentpack add io.github.modelcontextprotocol/server-memory@^2.0.0
 
-# Agent dependency
+# Arguments after -- go to the server
+agentpack add io.github.modelcontextprotocol/server-filesystem -- /path/to/dir
+
+# Agent dependency (needs a manifest in packages/)
 agentpack add --agent io.github.me/research-agent@^1.0.0
 ```
+
+This writes `packages/<name>/agentpack.json` and shows the command it will run and the environment variables or headers the server needs. Read that before you install: anyone can publish to the registry. If `packages/` already has the server, that manifest is used.
+
+To use another registry with the same API, set `AGENTPACK_REGISTRY`.
 
 ## `agentpack import`
 
@@ -58,12 +66,11 @@ This fails if the lock file doesn't match the manifests, or if npm no longer ser
 
 ## `agentpack search`
 
-Find MCP servers in the catalog by name, capability, or tool.
+Search your packages, the [verified list](https://github.com/ricardosalcedo/agentpack/blob/master/catalog/README.md) and the official MCP registry. The registry is searched by name only.
 
 ```bash
-agentpack search database    # finds postgres, sqlite, upstash
-agentpack search browser     # finds puppeteer, playwright
-agentpack search payments    # finds stripe
+agentpack search database
+agentpack search web-search
 ```
 
 ## `agentpack graph`
@@ -141,7 +148,7 @@ Supports stdio and Docker transports. Monitors health. Ctrl+C for graceful shutd
 
 ## `agentpack update`
 
-Move locked npm packages to the newest versions their manifests allow, and list what changed.
+Move servers from the MCP registry, and locked npm packages, to the newest versions your constraints allow, and list what changed. Arguments you added are kept. Manifests you edited in other ways are left alone, with a warning.
 
 ```bash
 agentpack update
@@ -159,9 +166,10 @@ Checks: node, npx, python3, docker, manifest, lock file, integrity.
 
 ## `agentpack fetch`
 
-Pull a remote manifest and cache locally.
+Save a package's manifest in `packages/` without adding it as a dependency.
 
 ```bash
+agentpack fetch io.github.x/server                              # MCP registry
 agentpack fetch io.github.x/server --source github:user/repo
 agentpack fetch io.github.x/server --source https://example.com/agentpack.json
 ```

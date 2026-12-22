@@ -26,6 +26,7 @@ mod tests {
             version: "1.0.0".into(),
             description: "Test".into(),
             pkg_type: "composite".into(),
+            source: None,
             transport: None,
             dependencies: BTreeMap::from([("io.github.a/s".into(), "^1.0.0".into())]),
             agents: BTreeMap::from([("io.github.a/a".into(), AgentDep::Version("^2.0.0".into()))]),

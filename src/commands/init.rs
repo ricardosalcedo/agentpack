@@ -18,6 +18,7 @@ pub fn run() -> Result<()> {
         name: format!("io.github.user/{}", dir_name),
         version: "0.1.0".into(),
         description: String::new(),
+        source: None,
         pkg_type: "composite".into(),
         transport: None,
         dependencies: BTreeMap::new(),

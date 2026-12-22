@@ -4,7 +4,9 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::Path;
 
-use crate::manifest::{AgentDep, LockFile, Manifest, ResolvedEntry, Source, LOCK_VERSION};
+use crate::manifest::{
+    package_path, AgentDep, LockFile, Manifest, ResolvedEntry, Source, LOCK_VERSION,
+};
 use crate::npm::{Npm, Pins};
 
 /// A package in the graph
@@ -97,18 +99,16 @@ fn build_graph(root: &Manifest, profile: Option<&str>) -> Result<BTreeMap<String
             None => "this project needs".into(),
         };
         if !nodes.contains_key(name) {
-            let path = manifest_path(name);
+            let path = package_path(name);
             if !Path::new(&path).exists() {
                 // Never guess what an unknown package is called on npm: whoever
                 // owns the guessed name would get to run code on this machine.
                 missing.entry(name.clone()).or_insert_with(|| {
-                    format!(
-                        "  {name} ({needed_by} it)\n    agentpack fetch {name} --source {}",
-                        request
-                            .source
-                            .as_deref()
-                            .unwrap_or("<github:owner/repo or https://...>")
-                    )
+                    let source = match &request.source {
+                        Some(source) => format!(" --source {}", source),
+                        None => String::new(),
+                    };
+                    format!("  {name} ({needed_by} it)\n    agentpack fetch {name}{source}")
                 });
                 continue;
             }
@@ -148,7 +148,8 @@ fn build_graph(root: &Manifest, profile: Option<&str>) -> Result<BTreeMap<String
     if !missing.is_empty() {
         bail!(
             "No manifest found in packages/ for:\n{}\n\n\
-             Fetch each manifest as shown, or create one from a server you already use:\n  \
+             `fetch` looks in the MCP registry unless you add --source <github:owner/repo or https://...>.\n\
+             For a server that isn't published, use:\n  \
              agentpack import --name <name> --command <cmd> -- <args>",
             missing.into_values().collect::<Vec<_>>().join("\n")
         );
@@ -223,10 +224,6 @@ fn check_cycles(
     path.pop();
     done.insert(name.to_string());
     Ok(())
-}
-
-fn manifest_path(name: &str) -> String {
-    format!("packages/{}/agentpack.json", name.replace('/', "__"))
 }
 
 pub fn compute_integrity(content: &str) -> String {

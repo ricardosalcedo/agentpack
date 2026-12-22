@@ -196,7 +196,7 @@ pub fn package_args(args: &[String]) -> Vec<(usize, &'static str)> {
 
 /// Split `@scope/name@range` into name and range ("latest" when absent).
 /// Returns None for anything that isn't a registry package.
-fn split_spec(spec: &str) -> Option<(String, String)> {
+pub fn split_spec(spec: &str) -> Option<(String, String)> {
     let at = spec.rfind('@').filter(|i| *i > 0);
     let (name, range) = match at {
         Some(i) => (&spec[..i], spec[i + 1..].trim()),

@@ -78,6 +78,7 @@ process.exit(0);
         name: name.to_string(),
         version: server_version.to_string(),
         description: String::new(),
+        source: None,
         pkg_type: "mcp-server".into(),
         transport: Some(Transport {
             transport_type: "stdio".into(),

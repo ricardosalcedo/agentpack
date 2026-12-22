@@ -44,14 +44,32 @@ fn resolve_requirements(manifest: &mut Manifest, frozen: bool) -> Result<()> {
     }
     if !unmet.is_empty() {
         bail!(
-            "No package in packages/ provides: {}. Fetch or import one that does.",
-            unmet.join(", ")
+            "No package in packages/ provides: {}.{}",
+            unmet.join(", "),
+            suggestions(&unmet)
         );
     }
     if !was_resolved && !frozen {
         manifest.save()?;
     }
     Ok(())
+}
+
+fn suggestions(capabilities: &[&str]) -> String {
+    let verified = crate::mcp_registry::verified();
+    let commands: Vec<String> = verified
+        .iter()
+        .filter(|v| {
+            v.capabilities
+                .iter()
+                .any(|c| capabilities.contains(&c.as_str()))
+        })
+        .map(|v| format!("\n  agentpack fetch {}", v.name))
+        .collect();
+    if commands.is_empty() {
+        return " Fetch or import one that does.".into();
+    }
+    format!(" These verified servers do:{}", commands.concat())
 }
 
 /// Check that the lock file is exactly what installing would produce, and that

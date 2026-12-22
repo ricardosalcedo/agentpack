@@ -168,6 +168,7 @@ fn build_servers(lock: &LockFile, typed: bool) -> Result<Map<String, Value>> {
 }
 
 /// Use the last part of each package name, or the whole name where that clashes
+/// or says nothing (many registry names end in "/mcp")
 fn server_names(lock: &LockFile) -> Result<BTreeMap<String, String>> {
     let short = |name: &str| name.rsplit('/').next().unwrap_or(name).to_string();
     let mut uses: BTreeMap<String, usize> = BTreeMap::new();
@@ -178,7 +179,7 @@ fn server_names(lock: &LockFile) -> Result<BTreeMap<String, String>> {
     let mut owners: BTreeMap<String, &String> = BTreeMap::new();
     for name in lock.resolved.keys() {
         let key = match short(name) {
-            s if uses[&s] == 1 => s,
+            s if uses[&s] == 1 && s != "mcp" => s,
             _ => name.replace(['/', '.'], "-"),
         };
         if let Some(other) = owners.insert(key.clone(), name) {

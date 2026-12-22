@@ -1,111 +1,102 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
 use std::path::Path;
 
 use crate::manifest::Manifest;
+use crate::mcp_registry::{self, clean};
 
-/// Search for MCP servers in the local catalog
+const SHOWN: usize = 15;
+
+/// Search packages/, the verified list, and the MCP registry
 pub fn run(query: &str) -> Result<()> {
-    let query_lower = query.to_lowercase();
-    let catalog_dir = find_catalog_dir();
-    let mut results = vec![];
+    let query = query.to_lowercase();
+    let matches = |text: &str| text.to_lowercase().contains(&query);
+    let mut found = false;
 
-    if let Some(dir) = &catalog_dir {
-        for entry in std::fs::read_dir(dir)? {
-            let entry = entry?;
-            let manifest_path = entry.path().join("agentpack.json");
-            if !manifest_path.exists() {
-                continue;
-            }
-            let content = std::fs::read_to_string(&manifest_path)?;
-            if let Ok(m) = serde_json::from_str::<Manifest>(&content) {
-                let matches = m.name.to_lowercase().contains(&query_lower)
-                    || m.description.to_lowercase().contains(&query_lower)
-                    || m.provides
-                        .as_ref()
-                        .map(|p| {
-                            p.capabilities
-                                .iter()
-                                .any(|c| c.to_lowercase().contains(&query_lower))
-                        })
-                        .unwrap_or(false)
-                    || m.tools
-                        .iter()
-                        .any(|t| t.name.to_lowercase().contains(&query_lower));
-
-                if matches {
-                    results.push(m);
-                }
-            }
+    let local: Vec<Manifest> = local_packages()?
+        .into_iter()
+        .filter(|m| {
+            matches(&m.name)
+                || matches(&m.description)
+                || m.tools.iter().any(|t| matches(&t.name))
+                || m.provides
+                    .iter()
+                    .flat_map(|p| &p.capabilities)
+                    .any(|c| matches(c))
+        })
+        .collect();
+    if !local.is_empty() {
+        found = true;
+        println!("In packages/:");
+        for m in &local {
+            println!("  {} @ {}", clean(&m.name), clean(&m.version));
         }
+        println!();
     }
 
-    // Also search local packages/
-    if Path::new("packages").exists() {
-        for entry in std::fs::read_dir("packages")? {
-            let entry = entry?;
-            let manifest_path = entry.path().join("agentpack.json");
-            if !manifest_path.exists() {
-                continue;
-            }
-            let content = std::fs::read_to_string(&manifest_path)?;
-            if let Ok(m) = serde_json::from_str::<Manifest>(&content) {
-                let matches = m.name.to_lowercase().contains(&query_lower)
-                    || m.description.to_lowercase().contains(&query_lower);
-                if matches && !results.iter().any(|r: &Manifest| r.name == m.name) {
-                    results.push(m);
-                }
-            }
+    let mut verified = mcp_registry::verified();
+    verified.retain(|v| matches(&v.name) || v.capabilities.iter().any(|c| matches(c)));
+    if !verified.is_empty() {
+        found = true;
+        println!("Verified (published by the project itself):");
+        for v in &verified {
+            println!("  {}  [{}]", v.name, v.capabilities.join(", "));
         }
+        println!();
     }
 
-    if results.is_empty() {
-        println!("No servers found matching '{}'.", query);
-        println!("Try: filesystem, search, database, browser, payments");
+    let mut servers = match mcp_registry::search(&query) {
+        Ok(servers) => servers,
+        Err(e) if found => {
+            eprintln!("⚠ Couldn't search the MCP registry: {:#}", e);
+            return Ok(());
+        }
+        Err(e) => return Err(e).context("Couldn't search the MCP registry"),
+    };
+    servers.retain(|s| verified.iter().all(|v| v.name != s.name));
+    // The registry matches any part of a name, so put whole-word matches first
+    servers.sort_by_key(|s| {
+        let name = s.name.to_lowercase();
+        let whole_word = name
+            .split(|c: char| !c.is_alphanumeric())
+            .any(|word| word == query);
+        (!whole_word, name)
+    });
+    if !servers.is_empty() {
+        found = true;
+        println!("MCP registry (anyone can publish here, so check before you add):");
+        for s in servers.iter().take(SHOWN) {
+            println!("  {} @ {}", clean(&s.name), clean(&s.version));
+            if !s.description.is_empty() {
+                println!("    {}", clean(&s.description));
+            }
+        }
+        if servers.len() > SHOWN {
+            println!("  ...and more. Use a longer name to narrow it down.");
+        }
+        println!();
+    }
+
+    if found {
+        println!("Add one with: agentpack add <name>");
     } else {
-        println!("Found {} servers matching '{}':\n", results.len(), query);
-        for m in &results {
-            let caps = m
-                .provides
-                .as_ref()
-                .map(|p| p.capabilities.join(", "))
-                .unwrap_or_default();
-            let tools: Vec<_> = m.tools.iter().map(|t| t.name.as_str()).collect();
-            println!("  {} @ {}", m.name, m.version);
-            if !m.description.is_empty() {
-                println!("    {}", m.description);
-            }
-            if !caps.is_empty() {
-                println!("    capabilities: [{}]", caps);
-            }
-            if !tools.is_empty() {
-                println!("    tools: [{}]", tools.join(", "));
-            }
-            println!();
-        }
+        println!("No servers found matching '{}'.", query);
     }
     Ok(())
 }
 
-fn find_catalog_dir() -> Option<String> {
-    // Check relative to binary or common locations
-    let candidates = [
-        "catalog/packages",
-        "../catalog/packages",
-        "../../catalog/packages",
-    ];
-    for c in candidates {
-        if Path::new(c).exists() {
-            return Some(c.to_string());
-        }
-    }
-    // Check next to the executable
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            let catalog = dir.join("../catalog/packages");
-            if catalog.exists() {
-                return Some(catalog.to_string_lossy().to_string());
+fn local_packages() -> Result<Vec<Manifest>> {
+    let mut packages = vec![];
+    if Path::new("packages").exists() {
+        for entry in std::fs::read_dir("packages")? {
+            let path = entry?.path().join("agentpack.json");
+            let Ok(content) = std::fs::read_to_string(&path) else {
+                continue;
+            };
+            if let Ok(m) = serde_json::from_str::<Manifest>(&content) {
+                packages.push(m);
             }
         }
     }
-    None
+    packages.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(packages)
 }

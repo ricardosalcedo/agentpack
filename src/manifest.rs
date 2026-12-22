@@ -11,6 +11,9 @@ pub struct Manifest {
     pub description: String,
     #[serde(rename = "type", default = "default_type")]
     pub pkg_type: String,
+    /// Where a generated manifest came from, so it can be updated
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
     #[serde(default)]
     pub transport: Option<Transport>,
     #[serde(default)]
@@ -193,6 +196,11 @@ const LOCK_FILE: &str = "agentpack.lock";
 pub const LOCK_VERSION: u32 = 2;
 const CREDENTIALS_FILE: &str = "agentpack.credentials.yaml";
 
+/// Where a package's manifest lives
+pub fn package_path(name: &str) -> String {
+    format!("packages/{}/agentpack.json", name.replace('/', "__"))
+}
+
 impl Manifest {
     pub fn load() -> Result<Self> {
         let content = std::fs::read_to_string(MANIFEST_FILE)
@@ -204,6 +212,28 @@ impl Manifest {
         let json = serde_json::to_string_pretty(self)?;
         std::fs::write(MANIFEST_FILE, json)?;
         Ok(())
+    }
+
+    /// Write this as a package's manifest in packages/. Returns the path.
+    pub fn save_to_packages(&self, name: &str) -> Result<String> {
+        let path = package_path(name);
+        if let Some(dir) = Path::new(&path).parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        std::fs::write(&path, serde_json::to_string_pretty(self)?)?;
+        Ok(path)
+    }
+
+    /// Load a package's manifest from packages/, if there is one
+    pub fn load_package(name: &str) -> Result<Option<Self>> {
+        let path = package_path(name);
+        if !Path::new(&path).exists() {
+            return Ok(None);
+        }
+        let content = std::fs::read_to_string(&path)?;
+        let manifest =
+            serde_json::from_str(&content).with_context(|| format!("Invalid manifest {}", path))?;
+        Ok(Some(manifest))
     }
 
     pub fn exists() -> bool {

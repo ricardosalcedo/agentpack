@@ -13,7 +13,7 @@ title: Manifest Format
   "version": "1.0.0",
   "type": "composite",
   "dependencies": {
-    "io.github.modelcontextprotocol/filesystem": "^0.2.0"
+    "io.github.modelcontextprotocol/server-filesystem": "^2.5.0"
   }
 }
 ```
@@ -27,8 +27,8 @@ title: Manifest Format
   "description": "My AI system",
   "type": "composite",
   "dependencies": {
-    "io.github.modelcontextprotocol/filesystem": "^0.2.0",
-    "io.github.modelcontextprotocol/fetch": "^0.2.0"
+    "io.github.modelcontextprotocol/server-filesystem": "^2.5.0",
+    "io.github.modelcontextprotocol/server-fetch": "^2026.12.18"
   },
   "agents": {
     "io.github.you/research-agent": {
@@ -43,12 +43,12 @@ title: Manifest Format
   "profiles": {
     "minimal": {
       "description": "Just filesystem",
-      "dependencies": ["io.github.modelcontextprotocol/filesystem"],
+      "dependencies": ["io.github.modelcontextprotocol/server-filesystem"],
       "agents": []
     },
     "full": {
       "description": "Everything",
-      "dependencies": ["io.github.modelcontextprotocol/filesystem", "io.github.modelcontextprotocol/fetch"],
+      "dependencies": ["io.github.modelcontextprotocol/server-filesystem", "io.github.modelcontextprotocol/server-fetch"],
       "agents": ["io.github.you/research-agent"]
     }
   }
