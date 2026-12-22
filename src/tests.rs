@@ -5,6 +5,7 @@ mod tests {
     use std::path::PathBuf;
 
     use crate::manifest::*;
+    use crate::npm::Pins;
     use crate::resolver;
 
     fn test_dir(name: &str) -> PathBuf {
@@ -190,17 +191,18 @@ mod tests {
         let manifest: Manifest = serde_json::from_str(
             r#"{
             "name": "t", "version": "1.0.0",
-            "dependencies": {"io.github.a/fs": "^1.0.0", "io.github.b/s": "^2.0.0"},
+            "dependencies": {"io.github.a/fs": "^1.0.0", "io.github.b/s": "^1.0.0"},
             "profiles": {"minimal": {"dependencies": ["io.github.a/fs"], "agents": []}},
             "agents": {}, "tools": []
         }"#,
         )
         .expect("parse");
 
-        let lock_all = resolver::resolve(&manifest, None).expect("resolve");
+        let lock_all = resolver::resolve(&manifest, None, None, Pins::OnlyLocked).expect("resolve");
         assert_eq!(lock_all.resolved.len(), 2);
 
-        let lock_min = resolver::resolve(&manifest, Some("minimal")).expect("resolve");
+        let lock_min =
+            resolver::resolve(&manifest, Some("minimal"), None, Pins::OnlyLocked).expect("resolve");
         assert_eq!(lock_min.resolved.len(), 1);
         assert!(lock_min.resolved.contains_key("io.github.a/fs"));
     }
@@ -224,7 +226,7 @@ mod tests {
             "name":"t","version":"1.0.0","dependencies":{"io.github.t/s":"^3.0.0"},"agents":{},"tools":[]
         }"#).expect("parse");
 
-        let lock = resolver::resolve(&manifest, None).expect("resolve");
+        let lock = resolver::resolve(&manifest, None, None, Pins::OnlyLocked).expect("resolve");
         assert_eq!(lock.resolved["io.github.t/s"].version, "3.5.0");
         assert_eq!(lock.resolved["io.github.t/s"].source.source_type, "local");
     }
@@ -240,7 +242,7 @@ mod tests {
             "name":"io.github.t/a","version":"2.0.0","type":"agent",
             "provides":{"capabilities":["research"],"protocol":"a2a"},
             "transport":{"type":"stdio","command":"python","args":["a.py"]},
-            "dependencies":{"io.github.x/s":"^1.0.0"},"agents":{},"tools":[]
+            "dependencies":{},"agents":{},"tools":[]
         }"#,
         )
         .expect("write");
@@ -253,7 +255,7 @@ mod tests {
         )
         .expect("parse");
 
-        let lock = resolver::resolve(&manifest, None).expect("resolve");
+        let lock = resolver::resolve(&manifest, None, None, Pins::OnlyLocked).expect("resolve");
         let e = &lock.resolved["io.github.t/a"];
         assert_eq!(e.entry_type, "agent");
         assert_eq!(
@@ -298,6 +300,7 @@ mod tests {
                         args: vec!["-y".into(), "@t/p@1.0.0".into()],
                         url: None,
                     }),
+                    artifacts: vec![],
                     dependencies: BTreeMap::new(),
                     agents: BTreeMap::new(),
                     provides: None,
@@ -341,7 +344,7 @@ mod tests {
         fs::write("packages/io.github.b__s/agentpack.json", r#"{"name":"io.github.b/s","version":"1.0.0","type":"mcp-server","dependencies":{},"tools":[{"name":"dup","description":""}]}"#).expect("w");
 
         let manifest: Manifest = serde_json::from_str(r#"{"name":"t","version":"1.0.0","dependencies":{"io.github.a/s":"^1.0.0","io.github.b/s":"^1.0.0"},"agents":{},"tools":[]}"#).expect("p");
-        let lock = resolver::resolve(&manifest, None).expect("resolve");
+        let lock = resolver::resolve(&manifest, None, None, Pins::OnlyLocked).expect("resolve");
         assert_eq!(lock.resolved.len(), 2);
     }
 }
@@ -351,6 +354,7 @@ mod tests {
 #[cfg(test)]
 mod tests_v03 {
     use crate::manifest::*;
+    use crate::npm::Pins;
     use crate::resolver;
     use std::collections::BTreeMap;
     use std::fs;
@@ -390,6 +394,7 @@ mod tests_v03 {
                         },
                         integrity: None,
                         transport: None,
+                        artifacts: vec![],
                         dependencies: BTreeMap::new(),
                         agents: BTreeMap::new(),
                         provides: None,
@@ -407,6 +412,7 @@ mod tests_v03 {
                         },
                         integrity: None,
                         transport: None,
+                        artifacts: vec![],
                         dependencies: BTreeMap::new(),
                         agents: BTreeMap::new(),
                         provides: None,
@@ -424,6 +430,7 @@ mod tests_v03 {
                         },
                         integrity: None,
                         transport: None,
+                        artifacts: vec![],
                         dependencies: BTreeMap::new(),
                         agents: BTreeMap::new(),
                         provides: None,
@@ -509,7 +516,7 @@ mod tests_v03 {
             r#"{"name":"t","version":"1.0.0","dependencies":{},"agents":{},"tools":[]}"#,
         )
         .expect("p");
-        let lock = resolver::resolve(&manifest, None).expect("resolve");
+        let lock = resolver::resolve(&manifest, None, None, Pins::OnlyLocked).expect("resolve");
         assert!(lock.resolved.is_empty());
     }
 

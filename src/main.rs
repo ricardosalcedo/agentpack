@@ -1,5 +1,6 @@
 mod commands;
 mod manifest;
+mod npm;
 mod registry;
 mod resolver;
 
@@ -37,6 +38,9 @@ enum Commands {
         /// Only resolve deps in this profile
         #[arg(long)]
         profile: Option<String>,
+        /// Fail if the lock file is out of date or doesn't match npm (for CI)
+        #[arg(long)]
+        frozen: bool,
     },
     /// Display the dependency graph
     Graph,
@@ -81,7 +85,7 @@ enum Commands {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
-    /// Check for dependency updates
+    /// Move locked npm packages to the newest versions their manifests allow
     Update,
     /// Check environment and project health
     Doctor,
@@ -97,7 +101,7 @@ fn main() -> Result<()> {
     match cli.command {
         Commands::Init => commands::init::run(),
         Commands::Add { package, agent } => commands::add::run(&package, agent),
-        Commands::Install { profile } => commands::install::run(profile.as_deref()),
+        Commands::Install { profile, frozen } => commands::install::run(profile.as_deref(), frozen),
         Commands::Graph => commands::graph::run(),
         Commands::Export {
             target,

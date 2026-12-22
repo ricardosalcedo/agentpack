@@ -10,7 +10,7 @@ use crate::manifest::Manifest;
 /// - Registry API (future): registry:package-name
 pub fn fetch_manifest(source: &str) -> Result<Manifest> {
     let url = resolve_url(source)?;
-    let body = http_get(&url)?;
+    let body = http_get(&url, &[])?;
     let manifest: Manifest = serde_json::from_str(&body)
         .with_context(|| format!("Failed to parse manifest from {}", url))?;
     Ok(manifest)
@@ -44,9 +44,11 @@ fn resolve_url(source: &str) -> Result<String> {
 }
 
 /// Minimal HTTP GET using curl (avoids adding reqwest as a dependency)
-fn http_get(url: &str) -> Result<String> {
+pub fn http_get(url: &str, headers: &[&str]) -> Result<String> {
     let output = Command::new("curl")
-        .args(["-sfL", "--max-time", "10", url])
+        .args(["-sSfL", "--max-time", "30"])
+        .args(headers.iter().flat_map(|h| ["-H", h]))
+        .arg(url)
         .output()
         .context("Failed to execute curl. Is it installed?")?;
 
