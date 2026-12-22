@@ -29,6 +29,7 @@ pub fn run() -> Result<()> {
     println!("Starting {} services in dependency order...\n", order.len());
 
     let mut services: BTreeMap<String, RunningService> = BTreeMap::new();
+    let mut failed = 0;
 
     for name in &order {
         let entry = &lock.resolved[name];
@@ -79,6 +80,7 @@ pub fn run() -> Result<()> {
                     }
                     Err(e) => {
                         eprintln!("  ✗ Failed to start {}: {}", name, e);
+                        failed += 1;
                     }
                 }
             }
@@ -88,6 +90,7 @@ pub fn run() -> Result<()> {
                         "  ✗ {} — docker transport requires image name in args[0]",
                         name
                     );
+                    failed += 1;
                     continue;
                 }
 
@@ -121,10 +124,12 @@ pub fn run() -> Result<()> {
                                 name,
                                 stderr.trim()
                             );
+                            failed += 1;
                         }
                     }
                     Err(e) => {
                         eprintln!("  ✗ Failed to run docker for {}: {}", name, e);
+                        failed += 1;
                     }
                 }
             }
@@ -138,6 +143,9 @@ pub fn run() -> Result<()> {
     }
 
     if services.is_empty() {
+        if failed > 0 {
+            bail!("None of the services could be started.");
+        }
         println!("\nNo services to manage.");
         return Ok(());
     }

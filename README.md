@@ -89,12 +89,14 @@ chmod +x /usr/local/bin/agentpack
 # Initialize a project
 agentpack init
 
-# Add MCP server dependencies
-agentpack add io.github.modelcontextprotocol/filesystem@^2.0.0
-agentpack add io.github.modelcontextprotocol/fetch@^2.0.0
+# Get the manifests of the servers you need (here, from this repo's catalog)
+CATALOG=https://raw.githubusercontent.com/ricardosalcedo/agentpack/master/catalog/packages
+agentpack fetch io.github.modelcontextprotocol/filesystem --source $CATALOG/io.github.modelcontextprotocol__filesystem/agentpack.json
+agentpack fetch io.github.modelcontextprotocol/memory --source $CATALOG/io.github.modelcontextprotocol__memory/agentpack.json
 
-# Add agent dependencies
-agentpack add --agent io.github.you/research-agent@^1.0.0
+# Add them to your project
+agentpack add io.github.modelcontextprotocol/filesystem@^0.2.0
+agentpack add io.github.modelcontextprotocol/memory@^0.2.0
 
 # Resolve everything, lock versions, check for conflicts
 agentpack install
@@ -108,16 +110,10 @@ Output:
 Dependency graph:
 
   MCP Servers:
-    ⚙ io.github.modelcontextprotocol/filesystem @ 2.0.1
-      └─ [stdio] npx -y @modelcontextprotocol/server-filesystem@2.0.1
-    ⚙ io.github.modelcontextprotocol/fetch @ 2.0.0
-      └─ [stdio] npx -y @modelcontextprotocol/server-fetch@2.0.0
-
-  Agents:
-    🤖 io.github.you/research-agent @ 1.0.0
-      └─ [stdio] python3 agents/research.py
-      └─ needs mcp: io.github.modelcontextprotocol/fetch @ ^2.0.0
-      provides: [web-research, data-extraction]
+    ⚙ io.github.modelcontextprotocol/filesystem @ 0.2.0
+      └─ [stdio] npx -y @modelcontextprotocol/server-filesystem /tmp
+    ⚙ io.github.modelcontextprotocol/memory @ 0.2.0
+      └─ [stdio] npx -y @modelcontextprotocol/server-memory
 ```
 
 ## Commands
@@ -198,7 +194,11 @@ Agents declare what they provide:
 
 ## Project Status
 
-**v0.1 — Prototype.** Core resolution, conflict detection, and export work. The registry is local-first (manifests in `packages/` or fetched from URLs). Hosted registry coming in v0.2.
+**v0.3 — Prototype.** Every package needs a manifest in `packages/`, which `agentpack fetch` or `agentpack import` puts there. Known limits:
+
+- Version constraints aren't checked against those manifests yet, and dependencies of dependencies aren't added for you.
+- Integrity hashes cover the manifest, not the server's code.
+- Catalog entries don't pin npm versions, so `agentpack audit` reports them. Edit the version into `packages/<name>/agentpack.json` to pin one.
 
 ## Contributing
 
