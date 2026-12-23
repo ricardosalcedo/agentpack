@@ -194,7 +194,7 @@ Agents declare what they provide:
 
 ## Project Status
 
-**v0.3 — Prototype.** Every package needs a manifest in `packages/`, which `agentpack add` creates from the [official MCP registry](https://registry.modelcontextprotocol.io). Commit that folder with your lock file. Known limits:
+**v0.4 — Prototype.** See the [changelog](CHANGELOG.md) before upgrading from v0.3. Every package needs a manifest in `packages/`, which `agentpack add` creates from the [official MCP registry](https://registry.modelcontextprotocol.io). Commit that folder with your lock file. Known limits:
 
 - `packages/` holds one version of each package. AgentPack checks it against every constraint but doesn't search for another version.
 - The registry doesn't list tools, so tool conflicts are only detected for servers added with `agentpack import` or a hand-written manifest.

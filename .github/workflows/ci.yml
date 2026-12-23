@@ -101,11 +101,16 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
+          merge-multiple: true
+      - name: Prepare notes and checksums
+        run: ./scripts/prepare-release.sh "$GITHUB_REF_NAME" artifacts
       - name: Create release
         uses: softprops/action-gh-release@v2
         with:
-          files: artifacts/**/*
-          generate_release_notes: true
+          files: artifacts/*
+          body_path: release-notes.md
+          fail_on_unmatched_files: true
